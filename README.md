@@ -85,6 +85,35 @@ BKG-10008  H. Vandermeer  DEN-HOU  party of 6 (5 adults, 1 child)
 python3 -m unittest discover tests
 ```
 
+## How the data gets into Supabase
+
+The CSVs are read once, to fill the tables. After that the service only reads
+from Supabase. Setup is three steps, in this order:
+
+1. **Create the tables** by running the `create table` statements in
+   [sql/schema.sql](sql/schema.sql) in the Supabase SQL Editor. This makes two
+   empty tables, `cancelled_bookings` and `flight_seat_availability`, and turns
+   on row level security. It runs in the dashboard because the secret key in
+   `.env` can read and write rows but cannot create tables.
+2. **Grant access** by running the `grant` lines at the end of the same file.
+   Newer Supabase projects do not let API keys use a new table until it is
+   granted. These grants cover only `service_role`, the role behind the secret
+   key. The public key still gets no access.
+3. **Load the rows** with `python3 scripts/load_data.py`. For each CSV it:
+   - finds the file in `./data/` or the parent folder;
+   - converts each value to the column's type (numbers, true/false, dates) and
+     skips rows that are missing a required value or are malformed;
+   - sends the rows over HTTPS to Supabase's REST API
+     (`SUPABASE_URL/rest/v1/<table>`), up to 500 rows per request, with the
+     secret key in the request header;
+   - upserts rather than inserts: a row whose `booking_id` or `flight_no`
+     already exists is updated, so re-running the loader refreshes the data
+     without creating duplicates.
+
+Once loaded, `rebook.py` queries those two tables through the same REST API
+and never opens the CSVs. To check the data, open **Table Editor** in the
+dashboard, or run `select count(*) from cancelled_bookings;` in the SQL Editor.
+
 ## How options are chosen
 
 A flight is eligible only if every check passes (spec "Flight checks"):
