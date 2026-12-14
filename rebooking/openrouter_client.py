@@ -35,11 +35,16 @@ class OpenRouter:
             )
 
     def complete(self, messages: List[Dict[str, str]], temperature: float = 0.2,
-                 max_tokens: Optional[int] = None) -> str:
-        """Send chat messages ([{"role": ..., "content": ...}]) and return the reply text."""
+                 max_tokens: Optional[int] = None, reasoning: Optional[Dict] = None) -> str:
+        """Send chat messages ([{"role": ..., "content": ...}]) and return the reply text.
+
+        reasoning is passed through for thinking models, e.g. {"effort": "low"}.
+        """
         body = {"model": self.model, "messages": messages, "temperature": temperature}
         if max_tokens:
             body["max_tokens"] = max_tokens
+        if reasoning:
+            body["reasoning"] = reasoning
         req = urllib.request.Request(
             API_URL,
             data=json.dumps(body).encode(),
@@ -61,9 +66,16 @@ class OpenRouter:
         if "error" in data:
             raise OpenRouterError("OpenRouter error: %s" % data["error"])
         try:
-            return data["choices"][0]["message"]["content"]
+            choice = data["choices"][0]
+            content = choice["message"].get("content")
         except (KeyError, IndexError):
             raise OpenRouterError("Unexpected OpenRouter response: %s" % str(data)[:500]) from None
+        if not content:
+            raise OpenRouterError(
+                "Model returned no text (finish_reason=%s). A thinking model may have used the "
+                "whole token budget; raise max_tokens or lower reasoning effort."
+                % choice.get("finish_reason"))
+        return content
 
     def chat(self, prompt: str, system: Optional[str] = None, **kwargs) -> str:
         """Convenience wrapper for a single user prompt."""

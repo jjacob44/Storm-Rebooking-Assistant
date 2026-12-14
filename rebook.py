@@ -6,6 +6,11 @@ Examples:
     python3 rebook.py BKG-10003 BKG-10008 --max-options 3
     python3 rebook.py --all
     python3 rebook.py BKG-10003 --json
+    python3 rebook.py --all --no-ai      # skip the model's briefing
+
+Each booking's checked options are sent to the OpenRouter model set in .env,
+and its briefing is printed under the options. The rule checks decide what is
+eligible; the model only explains options that already passed them.
 
 Suggestions only: the agent confirms every booking, seating and fare with the customer.
 """
@@ -16,6 +21,7 @@ import sys
 from datetime import datetime
 
 from rebooking.service import options_for, options_for_all
+from rebooking.summary import OpenRouter, OpenRouterError, summarize
 from rebooking.supabase_client import Supabase, SupabaseError
 
 
@@ -85,6 +91,7 @@ def main():
     ap.add_argument("--all", action="store_true", help="every booking in the table")
     ap.add_argument("--max-options", type=int, default=5, help="options per booking (default 5)")
     ap.add_argument("--json", action="store_true", help="print JSON instead of text")
+    ap.add_argument("--no-ai", action="store_true", help="skip the OpenRouter briefing")
     args = ap.parse_args()
     if not args.all and not args.booking_ids:
         ap.error("give one or more booking ids, or --all")
@@ -98,10 +105,34 @@ def main():
     except SupabaseError as e:
         sys.exit("Error: %s" % e)
 
+    client = None
+    if not args.no_ai:
+        try:
+            client = OpenRouter()
+        except OpenRouterError as e:
+            print("Note: model briefing skipped. %s" % e, file=sys.stderr)
+
+    for r in results:
+        if client is not None:
+            try:
+                r["ai_summary"] = summarize(r, client)
+            except OpenRouterError as e:
+                r["ai_summary"] = None
+                r["ai_error"] = str(e)
+        if not args.json:
+            print(render(r))
+            if r.get("ai_summary"):
+                print("-" * 78)
+                print("Assistant briefing (%s):" % client.model)
+                print(r["ai_summary"])
+            elif r.get("ai_error"):
+                print("-" * 78)
+                print("Assistant briefing unavailable: %s" % r["ai_error"][:200])
+            sys.stdout.flush()
+
     if args.json:
         print(json.dumps(results, indent=2))
     else:
-        print("\n".join(render(r) for r in results))
         if args.all:
             review = sum(1 for r in results if r["manual_review"])
             print("=" * 78)

@@ -37,8 +37,8 @@ The prompt this service was built from:
   ```
 
   `OPENROUTER_MODEL` is the id of the free OpenRouter model to use (free ids end
-  in `:free`). The OpenRouter client is optional: the rebooking service does
-  not use it yet.
+  in `:free`). `rebook.py` sends each booking's checked options to this model
+  and prints its briefing under the options. Pass `--no-ai` to skip it.
 
   `.env` is git-ignored. The secret key bypasses row level security, so keep
   it out of commits, logs and front-end code.
@@ -85,7 +85,9 @@ python3 rebook.py BKG-10003 BKG-10008 --max-options 3
 python3 rebook.py --all
 ```
 
-Add `--json` for machine-readable output. Example (abridged):
+Add `--json` for machine-readable output (the briefing is in `ai_summary`), or
+`--no-ai` to skip the model. Example (options abridged; the briefing is the
+model's real reply):
 
 ```
 BKG-10008  H. Vandermeer  DEN-HOU  party of 6 (5 adults, 1 child)
@@ -97,7 +99,30 @@ BKG-10008  H. Vandermeer  DEN-HOU  party of 6 (5 adults, 1 child)
    SPLIT: party travels on 2 flights; every child is with an adult.
    Waiver: no fare difference either way, no change fee, $1518.00 carries over, ...
    Record: STORM WAIVER DEN NOV26 BKG-10008 (on each flight)
+------------------------------------------------------------------------------
+Assistant briefing (nvidia/nemotron-3.5-lightning:free):
+Recommended option: Option 1 – WN1086 departing 2026-11-20 at 07:20 to Houston
+(DEN-HOU). It ranks first after all eligibility checks, offering the earliest
+acceptable departure while keeping the Wanna Get Away fare class and applying
+the storm waiver. Party of 6 (5 adults, 1 child): the system shows seated
+apart with 2 adjacent seats available; the child will travel with an adult,
+but the party cannot be seated entirely together due to seat availability. All
+options have no weather risk per the system. Agent note: “Happy to split if
+needed.” Fare treatment: no fare difference either way, no change fee,
+$1518.00 carries over, Wanna Get Away benefits kept (3.1-3.4). Record note:
+STORM WAIVER DEN NOV26 BKG-10008.
 ```
+
+### The model briefing
+
+After the rule checks run, `rebooking/summary.py` sends the booking and its
+checked options (as JSON, without the passenger's name) to the OpenRouter model
+in `.env`, and `rebook.py` prints the reply. The rules decide what is eligible.
+The model only explains options that already passed every check, and it is
+told not to add, drop or change any of them. If the model is unavailable or
+rate-limited, the options still print with a one-line note. Free models can
+be slow or rate-limited, so `--all` makes one call per booking; use
+`--all --no-ai` for a quick full run.
 
 ### 4. Run the tests (no Supabase needed)
 
@@ -177,6 +202,7 @@ rebooking/engine.py          the rules from REBOOKING_SPEC.md (pure functions)
 rebooking/service.py         Supabase queries
 rebooking/supabase_client.py tiny REST client, reads .env
 rebooking/openrouter_client.py tiny OpenRouter chat client (OPENROUTER_API_KEY, OPENROUTER_MODEL)
+rebooking/summary.py         sends checked options to the model for a briefing
 scripts/load_data.py         loads the CSVs into Supabase
 sql/schema.sql               table definitions to run in the dashboard
 tests/test_engine.py         offline tests
