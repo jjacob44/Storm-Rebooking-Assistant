@@ -10,6 +10,20 @@ The service reads only from two Supabase tables, `cancelled_bookings` and
 `flight_seat_availability`. The CSVs are used once, to load those tables.
 It only suggests: the agent confirms every booking, seat and fare with the customer.
 
+## Original request
+
+The prompt this service was built from:
+
+> Load the cancelled bookings and open seat availability csv files into the
+> Supabase project, reading SUPABASE_URL and SUPABASE_SECRET_KEY from .env,
+> and have the service query those tables, not the CSVs. Follow
+> REBOOKING_SPEC.md. Try to find a flight whose open seats is greater than or
+> equal to the party size. If there are children in the party, don't let a
+> child fly alone. The application should provide a list with the flight
+> number, departure time, seats, and any split noted in each eligible
+> itinerary option. Write the code and provide a run guide, or perhaps add to
+> the README those instructions.
+
 ## Requirements
 
 - Python 3.9 or newer. No packages to install (standard library only).
