@@ -33,7 +33,12 @@ The prompt this service was built from:
   SUPABASE_URL=https://<project-ref>.supabase.co
   SUPABASE_SECRET_KEY=sb_secret_...
   OPENROUTER_API_KEY=
+  OPENROUTER_MODEL=
   ```
+
+  `OPENROUTER_MODEL` is the id of the free OpenRouter model to use (free ids end
+  in `:free`). The OpenRouter client is optional: the rebooking service does
+  not use it yet.
 
   `.env` is git-ignored. The secret key bypasses row level security, so keep
   it out of commits, logs and front-end code.
@@ -171,6 +176,7 @@ rebook.py                    CLI: options per booking
 rebooking/engine.py          the rules from REBOOKING_SPEC.md (pure functions)
 rebooking/service.py         Supabase queries
 rebooking/supabase_client.py tiny REST client, reads .env
+rebooking/openrouter_client.py tiny OpenRouter chat client (OPENROUTER_API_KEY, OPENROUTER_MODEL)
 scripts/load_data.py         loads the CSVs into Supabase
 sql/schema.sql               table definitions to run in the dashboard
 tests/test_engine.py         offline tests
