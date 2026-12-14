@@ -32,6 +32,7 @@ The prompt this service was built from:
   ```
   SUPABASE_URL=https://<project-ref>.supabase.co
   SUPABASE_SECRET_KEY=sb_secret_...
+  OPENROUTER_API_KEY=
   ```
 
   `.env` is git-ignored. The secret key bypasses row level security, so keep
