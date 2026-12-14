@@ -50,3 +50,8 @@ create index if not exists flight_seat_availability_route_dep_idx
 -- RLS, can read or write. The public anon/publishable key gets nothing.
 alter table public.cancelled_bookings       enable row level security;
 alter table public.flight_seat_availability enable row level security;
+
+-- Newer Supabase projects do not grant table access to the API roles
+-- automatically. Give it to the secret key's role only.
+grant select, insert, update on public.cancelled_bookings       to service_role;
+grant select, insert, update on public.flight_seat_availability to service_role;
