@@ -74,9 +74,9 @@ class Supabase:
                 raise SupabaseError(
                     "Supabase project appears to be paused. Restore it from the Supabase dashboard, then retry."
                 ) from None
-            if e.code == 404 and "PGRST205" in detail:
+            if e.code == 404 and ("PGRST205" in detail or "PGRST202" in detail):
                 raise SupabaseError(
-                    "Table '%s' does not exist yet. Run sql/schema.sql in the Supabase SQL Editor first." % table
+                    "'%s' does not exist yet. Run the SQL files in sql/ in the Supabase SQL Editor first." % table
                 ) from None
             raise SupabaseError("%s %s failed (%s): %s" % (method, table, e.code, detail[:500])) from None
         except urllib.error.URLError as e:
@@ -89,6 +89,15 @@ class Supabase:
         if order:
             params.append(("order", order))
         return self._request("GET", table, params=params) or []
+
+    def rpc(self, function: str, params: Dict[str, Any]) -> Any:
+        """Call a Postgres function exposed by PostgREST (POST /rest/v1/rpc/<name>)."""
+        return self._request("POST", "rpc/" + function, body=params)
+
+    def delete(self, table: str, filters: List) -> None:
+        if not filters:
+            raise SupabaseError("Refusing to delete without a filter.")
+        self._request("DELETE", table, params=list(filters), headers={"Prefer": "return=minimal"})
 
     def upsert(self, table: str, rows: List[Dict[str, Any]], on_conflict: str) -> None:
         for i in range(0, len(rows), 500):

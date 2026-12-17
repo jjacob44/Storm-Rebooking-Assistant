@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storm Rebooking – Agent Page</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #fff; --ink: #1d2330; --muted: #5d6676; --line: #e2e5ea;
+    --accent: #304cb2; --accent-ink: #fff; --ok: #1f7a4d; --ok-bg: #e6f4ec;
+    --warn: #8a5a00; --warn-bg: #fdf3dc; --bad: #a3262a; --bad-bg: #fbe9ea; --sel: #eef2ff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         color: var(--ink); background: var(--bg); }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 14px 20px; background: var(--panel);
+           border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 17px; margin: 0; }
+  header .sub { color: var(--muted); }
+  header .count { margin-left: auto; color: var(--muted); }
+  main { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr); gap: 16px; padding: 16px 20px;
+         height: calc(100vh - 52px); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+          display: flex; flex-direction: column; min-height: 0; }
+  .scroll { overflow: auto; min-height: 0; }
+  table { width: 100%; border-collapse: collapse; }
+  th { position: sticky; top: 0; background: #fafbfc; text-align: left; font-weight: 600; font-size: 12px;
+       color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr.row { cursor: pointer; }
+  tr.row:hover td { background: #fafbff; }
+  tr.row.selected td { background: var(--sel); }
+  .mono { font-variant-numeric: tabular-nums; }
+  .small { font-size: 12px; color: var(--muted); }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600;
+           white-space: nowrap; }
+  .b-ready { color: var(--ok); background: var(--ok-bg); }
+  .b-split { color: var(--warn); background: var(--warn-bg); }
+  .b-none  { color: var(--bad); background: var(--bad-bg); }
+  button { font: inherit; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent);
+           color: var(--accent-ink); padding: 6px 12px; cursor: pointer; font-weight: 600; }
+  button.secondary { background: #fff; color: var(--accent); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .detail { padding: 18px 20px; }
+  .detail h2 { margin: 0 0 2px; font-size: 18px; }
+  .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 12px 0; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; }
+  .leg { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; margin: 10px 0; }
+  .leg h3 { margin: 0 0 6px; font-size: 15px; display: flex; gap: 8px; align-items: center; }
+  .seatgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+  .seatgrid div { background: #fafbfc; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+  .seatgrid b { display: block; font-size: 16px; }
+  .reason { background: #f7f8fb; border-left: 3px solid var(--accent); padding: 10px 12px; margin: 12px 0;
+            border-radius: 0 6px 6px 0; }
+  .notice { padding: 12px 14px; border-radius: 8px; margin: 12px 0; }
+  .n-bad { background: var(--bad-bg); color: var(--bad); }
+  .n-ok { background: var(--ok-bg); color: var(--ok); }
+  .n-warn { background: var(--warn-bg); color: var(--warn); }
+  .confirmbox { border: 2px solid var(--accent); border-radius: 8px; padding: 12px 14px; margin: 14px 0; }
+  .actions { display: flex; gap: 8px; margin-top: 10px; }
+  .empty { color: var(--muted); padding: 40px 20px; text-align: center; }
+  .sl { white-space: nowrap; }
+  td:nth-child(2) { max-width: 140px; }
+  .yes { color: var(--ok); font-weight: 600; } .no { color: var(--bad); font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Storm Rebooking</h1>
+  <span class="sub">Denver storm, 15 to 18 Nov 2026 · suggestions only, the agent confirms every booking</span>
+  <span class="count" id="count"></span>
+</header>
+<main>
+  <section class="card">
+    <div class="scroll">
+      <table>
+        <thead><tr>
+          <th>Booking</th><th>Lead passenger</th><th>Party</th><th>Route</th><th>Earliest departure</th>
+          <th>Suggested rebooking</th><th>Status</th><th></th>
+        </tr></thead>
+        <tbody id="rows"><tr><td colspan="8" class="empty">Loading bookings…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+  <section class="card"><div class="scroll detail" id="detail">
+    <div class="empty">Open a booking to see the suggested flight, live seats and waiver status.</div>
+  </div></section>
+</main>
+<script>
+const STATUS = {
+  ready_to_confirm: ["b-ready", "ready_to_confirm"],
+  split_party_confirm: ["b-split", "split_party_confirm"],
+  no_option_found: ["b-none", "no_option_found"],
+};
+let current = null;      // detail of the opened booking
+let confirming = false;
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const when = iso => {
+  if (!iso) return "";
+  const d = new Date(iso.length <= 16 ? iso + ":00" : iso);
+  return d.toLocaleString("en-US", {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false});
+};
+const badge = s => `<span class="badge ${STATUS[s][0]}">${STATUS[s][1]}</span>`;
+
+async function api(path, opts = {}, timeoutMs = 90000) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), timeoutMs);
+  try {
+    const r = await fetch(path, {...opts, signal: ctl.signal});
+    const data = await r.json().catch(() => ({}));
+    return {status: r.status, data};
+  } catch (e) {
+    return {status: 0, data: {message: e.name === "AbortError" ? "The request took too long." : e.message}};
+  } finally { clearTimeout(t); }
+}
+
+async function loadList() {
+  const {status, data} = await api("/api/bookings");
+  const tbody = document.getElementById("rows");
+  if (status !== 200) {
+    tbody.innerHTML = `<tr><td colspan="8" class="empty">Could not load bookings: ${esc(data.message)}</td></tr>`;
+    return;
+  }
+  const rows = data.bookings;
+  document.getElementById("count").textContent = `${rows.length} waiting`;
+  if (!rows.length) { tbody.innerHTML = `<tr><td colspan="8" class="empty">No bookings waiting.</td></tr>`; return; }
+  tbody.innerHTML = rows.map(r => `
+    <tr class="row ${current && current.booking_id === r.booking_id ? "selected" : ""}" data-id="${esc(r.booking_id)}">
+      <td class="mono"><b>${esc(r.booking_id)}</b></td>
+      <td>${esc(r.lead_passenger_name)}</td>
+      <td class="mono">${r.party_size}</td>
+      <td>${esc(r.origin_airport)}→${esc(r.destination_airport)}</td>
+      <td class="mono">${esc(when(r.earliest_acceptable_departure))}</td>
+      <td>${r.suggestion_legs.length ? r.suggestion_legs.map(l => `<div class="sl"><b>${esc(l.flight_no)}</b> <span class="mono">${esc(when(l.departure))}</span> · ${l.seats} seat${l.seats > 1 ? "s" : ""}${l.together ? " together" : " apart"}</div>`).join("") : '<span class="small">No flight met the rules</span>'}
+          ${r.suggestion_source === "pending" ? '<div class="small">model pick pending, opens on click</div>' : ""}</td>
+      <td>${badge(r.suggestion_status)}</td>
+      <td><button data-confirm="${esc(r.booking_id)}" ${r.suggestion_status === "no_option_found" ? "disabled title='Nothing to confirm'" : ""}>Confirm</button></td>
+    </tr>`).join("");
+}
+
+document.getElementById("rows").addEventListener("click", e => {
+  const btn = e.target.closest("button[data-confirm]");
+  const tr = e.target.closest("tr.row");
+  if (!tr) return;
+  if (btn) { e.stopPropagation(); openBooking(btn.dataset.confirm, true); }
+  else openBooking(tr.dataset.id, false);
+});
+
+async function openBooking(id, startConfirm, notice) {
+  confirming = false;
+  document.querySelectorAll("tr.row").forEach(tr => tr.classList.toggle("selected", tr.dataset.id === id));
+  const box = document.getElementById("detail");
+  box.innerHTML = `<div class="empty">Opening ${esc(id)}… asking the model for its suggestion (usually a few seconds).</div>`;
+  const {status, data} = await api(`/api/bookings/${encodeURIComponent(id)}`);
+  if (status !== 200) {
+    box.innerHTML = `<div class="notice n-bad">Could not open ${esc(id)}: ${esc(data.message)}</div>
+      <button onclick="openBooking('${esc(id)}')">Try again</button>`;
+    return;
+  }
+  current = data;
+  renderDetail(notice);
+  if (startConfirm && data.suggestion_status !== "no_option_found") startConfirmStep();
+}
+
+function renderDetail(notice) {
+  const d = current;
+  const box = document.getElementById("detail");
+  const party = d.party.children ? `${d.party_size} (${d.party.adults} adult${d.party.adults > 1 ? "s" : ""}, ${d.party.children} child${d.party.children > 1 ? "ren" : ""})` : `${d.party_size}`;
+  let html = `
+    ${notice ? `<div class="notice ${notice.cls}">${esc(notice.text)}</div>` : ""}
+    <h2>${esc(d.booking_id)} · ${esc(d.lead_passenger_name)}</h2>
+    <div>${badge(d.suggestion_status)}</div>
+    <dl class="kv">
+      <dt>Route</dt><dd>${esc(d.origin_airport)} → ${esc(d.destination_airport)}</dd>
+      <dt>Party</dt><dd>${party}</dd>
+      <dt>Earliest departure</dt><dd class="mono">${esc(when(d.earliest_acceptable_departure))}</dd>
+      <dt>Waiver eligible</dt><dd>${d.waiver_eligible ? '<span class="yes">Yes</span>, storm waiver applies' : `<span class="no">No</span>, original ${esc(d.fare_class)} fare rules apply`}</dd>
+      ${d.agent_note ? `<dt>Agent note</dt><dd>${esc(d.agent_note)}</dd>` : ""}
+    </dl>`;
+
+  if (d.suggestion_status === "no_option_found") {
+    html += `<div class="notice n-bad"><b>No flight met the rules.</b> ${esc(d.reason)}</div>`;
+  } else {
+    d.legs.forEach((l, i) => {
+      const who = `${l.seats} passenger${l.seats > 1 ? "s" : ""}` +
+        (l.includes_lead ? `, including lead passenger ${esc(d.lead_passenger_name)}` : "") +
+        ` (${l.adults} adult${l.adults !== 1 ? "s" : ""}${l.children ? `, ${l.children} child${l.children > 1 ? "ren" : ""}` : ""})` +
+        (l.seats === 1 ? "" : l.seated_together ? ", seated together" : ", seated apart");
+      html += `
+      <div class="leg">
+        <h3>${d.legs.length > 1 ? `Flight ${i + 1} of ${d.legs.length}:` : ""} ${esc(l.flight_no)}
+          <span class="small">${esc(l.flight_status)}${l.weather_risk ? " · weather risk" : ""}</span></h3>
+        <div>${who}</div>
+        <div class="seatgrid">
+          <div><span class="small">Departure</span><b class="mono">${esc(when(l.departure_datetime))}</b></div>
+          <div><span class="small" title="open_seats_total">Open seats</span><b class="mono">${l.open_seats_total}</b></div>
+          <div><span class="small" title="open_seats_adjacent_max: the largest block of seats side by side">Largest side-by-side block</span><b class="mono">${l.open_seats_adjacent_max}</b></div>
+          <div><span class="small">Seats for this booking</span><b class="mono">${l.seats}</b></div>
+        </div>
+      </div>`;
+    });
+    html += `<div class="reason"><div class="small">${d.suggestion_source === "model" ? `Model's reason (${esc(d.model)})` : "Reason"}</div>${esc(d.reason)}</div>`;
+    if (d.fare) html += `<div class="small">${esc(d.fare.line)}${d.fare.record_note ? `<br>Record: <b>${esc(d.fare.record_note)}</b>` : ""}</div>`;
+    html += `<div id="confirmArea"><div class="actions"><button onclick="startConfirmStep()">Confirm</button></div></div>`;
+  }
+  box.innerHTML = html;
+}
+
+async function startConfirmStep() {
+  if (confirming || !current) return;
+  confirming = true;
+  const area = document.getElementById("confirmArea");
+  area.innerHTML = `<div class="confirmbox">Checking seats right now…</div>`;
+  const {status, data} = await api(`/api/bookings/${encodeURIComponent(current.booking_id)}/seats`);
+  if (status !== 200) { area.innerHTML = `<div class="notice n-bad">${esc(data.message)}</div>`; confirming = false; return; }
+  const lines = data.legs.map(l => `<li><b>${esc(l.flight_no)}</b>: booking <b>${l.seats}</b> seat${l.seats > 1 ? "s" : ""}, <b>${l.open_seats_total}</b> open right now${l.open_seats_total < l.seats ? ' <span class="no">(not enough)</span>' : ""}</li>`).join("");
+  area.innerHTML = `<div class="confirmbox">
+      <b>Confirm ${esc(current.booking_id)} as ${esc(current.suggestion_status)}?</b>
+      <ul>${lines}</ul>
+      <div class="small">When you click Continue, the seats are checked again and held in one step. If another agent took them first, nothing is booked.</div>
+      <div class="actions"><button id="continueBtn" onclick="doContinue()">Continue</button>
+      <button class="secondary" onclick="confirming=false; renderDetail()">Cancel</button></div></div>`;
+}
+
+async function doContinue() {
+  const btn = document.getElementById("continueBtn");
+  btn.disabled = true; btn.textContent = "Booking…";
+  const id = current.booking_id;
+  const legs = current.legs.map(l => ({flight_no: l.flight_no, seats: l.seats}));
+  const {status, data} = await api(`/api/bookings/${encodeURIComponent(id)}/confirm`, {
+    method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({legs, agent: "agent-page"}),
+  });
+  confirming = false;
+  if (status === 200 && data.ok) {
+    const summary = data.legs.map(l => `${l.flight_no}: ${l.seats} seat${l.seats > 1 ? "s" : ""} (${l.seats_before} → ${l.seats_after} open)`).join("; ");
+    document.getElementById("detail").innerHTML =
+      `<div class="notice n-ok"><b>${esc(id)} confirmed as ${esc(current.suggestion_status)}.</b><br>${esc(summary)}.
+       <br>Complete the booking in Southwest's reservation system.</div>`;
+    current = null;
+    loadList();
+  } else {
+    await loadList();
+    openBooking(id, false, {cls: "n-bad", text: data.message || "Confirmation failed."});
+  }
+}
+
+loadList();
+setInterval(() => { if (!confirming) loadList(); }, 30000);
+</script>
+</body>
+</html>

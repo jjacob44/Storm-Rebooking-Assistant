@@ -150,6 +150,59 @@ def _split_options(flights, clauses_by_flight, adults, children):
     return []
 
 
+def _together_splits(flights, clauses_by_flight, adults, children):
+    """Split options of the shape the acceptance criteria describe: the lead
+    passenger's group fills the largest adjacent block on one flight, and the
+    rest of the party goes on one other eligible flight."""
+    size = adults + children
+    out = []
+    for anchor in flights:
+        k = min(int(anchor["open_seats_adjacent_max"]), int(anchor["open_seats_total"]), size - 1)
+        if k < 1:
+            continue
+        # Lead (an adult) is in the anchor group. Keep as many children with
+        # the lead as possible, as long as any child left over has an adult.
+        alloc = None
+        for c1 in range(min(children, k - 1), -1, -1):
+            a1 = k - c1
+            if a1 < 1 or a1 > adults:
+                continue
+            a2, c2 = adults - a1, children - c1
+            if c2 > 0 and a2 == 0:
+                continue
+            alloc = (a1, c1, a2, c2)
+            break
+        if alloc is None:
+            continue
+        a1, c1, a2, c2 = alloc
+        rest = a2 + c2
+        others = [f for f in flights if f is not anchor and int(f["open_seats_total"]) >= rest]
+        if not others:
+            continue
+        # Prefer a second flight that also seats its group together, then the earliest.
+        others.sort(key=lambda f: (int(f["open_seats_adjacent_max"]) < rest,
+                                   parse_dt(f["departure_datetime"])))
+        second = others[0]
+        lead_leg = _leg(anchor, a1, c1, clauses_by_flight[anchor["flight_no"]])
+        lead_leg["includes_lead"] = True
+        rest_leg = _leg(second, a2, c2, clauses_by_flight[second["flight_no"]])
+        rest_leg["includes_lead"] = False
+        out.append([lead_leg, rest_leg])
+    out.sort(key=lambda legs: (
+        -legs[0]["seats_needed"],                 # biggest group kept together first
+        not legs[1]["seated_together"],
+        max(l["departure"] for l in legs),
+        legs[0]["departure"],
+    ))
+    seen, unique = set(), []
+    for legs in out:  # the same two flights from either anchor: keep the better one
+        key = frozenset(l["flight_no"] for l in legs)
+        if key not in seen:
+            seen.add(key)
+            unique.append(legs)
+    return unique
+
+
 def fare_treatment(booking: Dict[str, Any], split: bool) -> Dict[str, Any]:
     fare_class = booking.get("fare_class") or "original"
     if booking.get("waiver_eligible"):
@@ -184,39 +237,43 @@ def build_options(booking: Dict[str, Any], flights: List[Dict[str, Any]],
             clauses_by_flight[f["flight_no"]] = clauses
     eligible.sort(key=lambda f: (parse_dt(f["departure_datetime"]), f["flight_no"]))
 
-    options = []
+    singles = []
     for f in eligible:
         if int(f["open_seats_total"]) >= size:
             leg = _leg(f, party["adults"], party["children"], clauses_by_flight[f["flight_no"]])
-            options.append({
-                "rank_tier": 1 if leg["seated_together"] else 2,
+            leg["includes_lead"] = True
+            singles.append({
+                "rank_tier": 1 if leg["seated_together"] else 3,
                 "type": "together" if leg["seated_together"] else "one flight, seated apart",
                 "legs": [leg],
             })
-    options.sort(key=lambda o: o["rank_tier"])  # stable: keeps departure order within a tier
+    together = [o for o in singles if o["rank_tier"] == 1]
+    apart = [o for o in singles if o["rank_tier"] == 3]
 
-    # A split is "needed" when nobody can offer the whole party seats together
-    # on one flight. It always ranks below any single-flight option.
+    # When no flight can seat the whole party together, split it: the largest
+    # side-by-side block on one flight (with the lead passenger) plus the rest
+    # on another eligible flight. This ranks above "one flight, seated apart"
+    # (acceptance criteria, split-party case). Every child stays with an adult.
     splits = []
-    if size > 1 and not any(o["rank_tier"] == 1 for o in options):
-        found = _split_options(eligible, clauses_by_flight, party["adults"], party["children"])
-        found.sort(key=lambda legs: (
-            -sum(l["seated_together"] for l in legs),
-            max(l["departure"] for l in legs),
-            min(l["departure"] for l in legs),
-        ))
-        splits = [{"rank_tier": 3, "type": "split across %d flights" % len(legs), "legs": legs}
-                  for legs in found]
+    if size > 1 and not together:
+        for legs in _together_splits(eligible, clauses_by_flight, party["adults"], party["children"]):
+            splits.append({"rank_tier": 2, "type": "split across 2 flights", "legs": legs})
+        if not splits and not apart:
+            found = _split_options(eligible, clauses_by_flight, party["adults"], party["children"])
+            found.sort(key=lambda legs: (
+                -sum(l["seated_together"] for l in legs),
+                max(l["departure"] for l in legs),
+                min(l["departure"] for l in legs),
+            ))
+            for legs in found:
+                legs[0]["includes_lead"] = True
+                splits.append({"rank_tier": 4, "type": "split across %d flights" % len(legs), "legs": legs})
 
-    # Keep room for at least one split so the agent sees it side by side.
-    if splits and options and max_options >= 2:
-        singles = options[:max_options - 1]
-        options = singles + splits[:max_options - len(singles)]
-    else:
-        options = (options or splits)[:max_options]
+    options = (together + [o for o in splits if o["rank_tier"] == 2] + apart
+               + [o for o in splits if o["rank_tier"] == 4])[:max_options]
     for o in options:
         o["fare"] = fare_treatment(booking, split=len(o["legs"]) > 1)
-        if o["rank_tier"] == 3:
+        if len(o["legs"]) > 1:
             for leg in o["legs"]:
                 leg["clauses"] = leg["clauses"] + ["3.5"]
 
